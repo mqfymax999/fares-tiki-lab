@@ -23,7 +23,7 @@ jobs:
       - name: Install FFmpeg and Dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install requests edge-tts gradio_client
+          pip install requests edge-tts gTTS gradio_client
 
       - name: Run Production Script
         env:
