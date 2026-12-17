@@ -1,0 +1,33 @@
+name: Produce Fares & Tiki Episode
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode_id:
+        description: 'Episode Folder ID in R2'
+        required: true
+        default: 'ep_1797530418553'
+
+jobs:
+  build-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg and Dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install requests edge-tts gradio_client
+
+      - name: Run Production Script
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          EPISODE_ID: ${{ github.event.inputs.episode_id }}
+        run: python produce.py
