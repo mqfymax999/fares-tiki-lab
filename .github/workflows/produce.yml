@@ -14,7 +14,7 @@ jobs:
     steps:
       - name: Clone repo and install dependencies
         run: |
-          git clone https://github.com{{ github.repository }}.git .
+          git clone https://github.com .
           sudo apt-get update && sudo apt-get install -y ffmpeg python3-pip
           pip install --break-system-packages requests edge-tts gTTS gradio_client
 
@@ -24,4 +24,3 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           EPISODE_ID: ${{ github.event.inputs.episode_id }}
         run: python3 produce.py
-
