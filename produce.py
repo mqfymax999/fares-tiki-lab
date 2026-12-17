@@ -4,6 +4,7 @@ import asyncio
 import subprocess
 import requests
 import edge_tts
+from gtts import gTTS
 from gradio_client import Client, handle_file
 
 WORKER_URL = os.environ['WORKER_URL'].rstrip('/')
@@ -23,23 +24,32 @@ def upload_to_r2(key, local_path):
         res = requests.post(f"{WORKER_URL}/?action=upload_file&key={key}", data=f)
         res.raise_for_status()
 
-# 1. تحميل ملف السيناريو من R2 عبر الـ Worker
 print(f"Downloading storyboard for {EPISODE_ID}...")
 download_from_r2(f"{EPISODE_ID}/storyboard.json", "work/storyboard.json")
 
 with open("work/storyboard.json", "r", encoding="utf-8") as f:
     storyboard = json.load(f)
 
-# 2. توليد الصوت المصري
 async def generate_audio(text, character, out_path):
-    if character.lower() == "tiki":
-        voice, pitch, rate = "ar-EG-SalmaNeural", "+22Hz", "+10%"
-    else:
-        voice, pitch, rate = "ar-EG-ShakirNeural", "+35Hz", "+5%"
-    communicate = edge_tts.Communicate(text, voice, pitch=pitch, rate=rate)
-    await communicate.save(out_path)
+    try:
+        if character.lower() == "tiki":
+            voice, pitch, rate = "ar-EG-SalmaNeural", "+22Hz", "+10%"
+        else:
+            voice, pitch, rate = "ar-EG-ShakirNeural", "+35Hz", "+5%"
+        communicate = edge_tts.Communicate(text, voice, pitch=pitch, rate=rate, max_retries=2)
+        await communicate.save(out_path)
+    except Exception as e:
+        print(f"edge-tts blocked on Datacenter IP ({e}), switching to gTTS + FFmpeg pitch...")
+        temp_mp3 = out_path + ".temp.mp3"
+        tts = gTTS(text=text, lang='ar', slow=False)
+        tts.save(temp_mp3)
+        pitch_factor = "1.32" if character.lower() == "tiki" else "1.22"
+        subprocess.run([
+            "ffmpeg", "-y", "-i", temp_mp3,
+            "-af", f"asetrate=24000*{pitch_factor},aresample=24000,atempo=0.92",
+            out_path
+        ], check=True)
 
-# 3. تحريك الصورة عبر Hugging Face
 def animate_image(image_path, motion_prompt, out_video_path):
     spaces = ["Lightricks/LTX-Video", "Wan-AI/Wan2.1-I2V-14B-720P"]
     for space in spaces:
@@ -57,7 +67,6 @@ def animate_image(image_path, motion_prompt, out_video_path):
             print(f"Space {space} failed: {e}")
     return False
 
-# 4. معالجة المشاهد
 scene_videos = []
 
 for scene in storyboard['scenes']:
@@ -73,7 +82,7 @@ for scene in storyboard['scenes']:
 
     download_from_r2(f"{EPISODE_ID}/scene_{num}.jpg", img_path)
 
-    print(f"Generating Egyptian audio for scene {num} ({char})...")
+    print(f"Generating audio for scene {num} ({char})...")
     asyncio.run(generate_audio(dialogue, char, aud_path))
 
     animated = animate_image(img_path, motion, raw_vid_path)
@@ -97,7 +106,6 @@ for scene in storyboard['scenes']:
     subprocess.run(cmd, check=True)
     scene_videos.append(final_scene_path)
 
-# 5. دمج المشاهد ورفع الفيديو النهائي لـ R2
 with open("work/concat.txt", "w") as f:
     for vid in scene_videos:
         f.write(f"file '{os.path.basename(vid)}'\n")
